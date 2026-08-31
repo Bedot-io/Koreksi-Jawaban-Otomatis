@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { customers } from '../data'
+import { fetchCustomers, addCustomer } from '../lib/api'
 
 function WorkSideNav() {
   const items = [
@@ -114,6 +114,21 @@ function WorkTopNav() {
   )
 }
 
+function statusClass(status) {
+  if (status === 'Ready')
+    return 'bg-[#E8F5E9] text-[#2E7D32] border border-[#A5D6A7]'
+  return 'bg-[#E3F2FD] text-primary border border-[#90CAF9]'
+}
+
+function initialsOf(name) {
+  return name
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+}
+
 function DetailsPanel({ customer }) {
   return (
     <div className="lg:col-span-4 bg-surface-container-lowest border border-[#C8DFDB] rounded-xl flex flex-col relative overflow-hidden hidden lg:flex">
@@ -129,7 +144,7 @@ function DetailsPanel({ customer }) {
       </div>
       <div className="px-md pb-md relative flex-1 flex flex-col">
         <div className="w-16 h-16 rounded-xl bg-surface border-2 border-surface-container-lowest shadow-sm -mt-8 flex items-center justify-center text-primary font-headline-lg font-bold bg-white mb-sm">
-          {customer.initials}
+          {initialsOf(customer.name)}
         </div>
         <div className="flex justify-between items-start mb-md">
           <div>
@@ -147,11 +162,11 @@ function DetailsPanel({ customer }) {
         </div>
         <hr className="border-[#C8DFDB] mb-md" />
         <h4 className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider mb-sm">
-          Linked Vehicles ({customer.vehicles.length})
+          Linked Vehicles ({customer.vehicles?.length || 0})
         </h4>
-        {customer.vehicles.map((v) => (
+        {(customer.vehicles || []).map((v) => (
           <div
-            key={v.plate}
+            key={v.id}
             className="bg-surface-container-low border border-outline-variant rounded-lg p-md mb-md hover:border-primary transition-colors cursor-pointer group"
           >
             <div className="flex justify-between items-start mb-sm">
@@ -176,13 +191,13 @@ function DetailsPanel({ customer }) {
                 <span className="text-[11px] uppercase tracking-wider block opacity-70">
                   VIN
                 </span>
-                {v.vin}
+                {v.vin || '-'}
               </div>
               <div>
                 <span className="text-[11px] uppercase tracking-wider block opacity-70">
                   Last Visit
                 </span>
-                {v.lastVisit}
+                {v.last_visit || '-'}
               </div>
             </div>
           </div>
@@ -198,11 +213,188 @@ function DetailsPanel({ customer }) {
   )
 }
 
+function AddCustomerModal({ open, onClose, onSave }) {
+  const [form, setForm] = useState({
+    name: '',
+    contact: '',
+    status: 'In Progress',
+    plate: '',
+    model: '',
+    vin: '',
+    last_visit: '',
+  })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  if (!open) return null
+
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+
+  const submit = async (e) => {
+    e.preventDefault()
+    if (!form.name || !form.plate || !form.model) {
+      setError('Name, Vehicle Plate, and Model are required.')
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      await onSave({
+        name: form.name,
+        contact: form.contact,
+        status: form.status,
+        vehicle: {
+          plate: form.plate,
+          model: form.model,
+          vin: form.vin,
+          last_visit: form.last_visit,
+        },
+      })
+      setForm({
+        name: '',
+        contact: '',
+        status: 'In Progress',
+        plate: '',
+        model: '',
+        vin: '',
+        last_visit: '',
+      })
+      onClose()
+    } catch (err) {
+      setError(err.message || 'Failed to save customer.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const field =
+    'w-full px-sm py-2 bg-surface-container-low border border-outline-variant rounded-lg text-body-md focus:border-primary focus:ring-1 focus:ring-primary outline-none'
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-md">
+      <div className="bg-surface-container-lowest border border-outline-variant rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-lg">
+        <div className="p-md border-b border-outline-variant flex justify-between items-center sticky top-0 bg-surface-container-lowest">
+          <h3 className="font-title-lg text-title-lg text-on-background">
+            Add Customer
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-on-surface-variant hover:text-primary p-1 rounded-lg"
+          >
+            <span className="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        <form onSubmit={submit} className="p-md flex flex-col gap-md">
+          <div>
+            <label className="font-label-md text-label-md text-on-surface-variant">
+              Customer Name
+            </label>
+            <input className={`mt-xs ${field}`} value={form.name} onChange={set('name')} placeholder="e.g. Budi Santoso" />
+          </div>
+          <div>
+            <label className="font-label-md text-label-md text-on-surface-variant">
+              Contact
+            </label>
+            <input className={`mt-xs ${field}`} value={form.contact} onChange={set('contact')} placeholder="e.g. 0812-3456-7890" />
+          </div>
+          <div>
+            <label className="font-label-md text-label-md text-on-surface-variant">
+              Status
+            </label>
+            <select className={`mt-xs ${field}`} value={form.status} onChange={set('status')}>
+              <option>Ready</option>
+              <option>In Progress</option>
+              <option>Pending</option>
+              <option>Completed</option>
+            </select>
+          </div>
+          <hr className="border-outline-variant" />
+          <p className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">
+            Primary Vehicle
+          </p>
+          <div className="grid grid-cols-2 gap-md">
+            <div>
+              <label className="font-label-md text-label-md text-on-surface-variant">
+                Plate
+              </label>
+              <input className={`mt-xs ${field}`} value={form.plate} onChange={set('plate')} placeholder="B 1234 ABC" />
+            </div>
+            <div>
+              <label className="font-label-md text-label-md text-on-surface-variant">
+                Model
+              </label>
+              <input className={`mt-xs ${field}`} value={form.model} onChange={set('model')} placeholder="Toyota Innova (2019)" />
+            </div>
+            <div>
+              <label className="font-label-md text-label-md text-on-surface-variant">
+                VIN
+              </label>
+              <input className={`mt-xs ${field}`} value={form.vin} onChange={set('vin')} placeholder="MHFK23984723" />
+            </div>
+            <div>
+              <label className="font-label-md text-label-md text-on-surface-variant">
+                Last Visit
+              </label>
+              <input type="date" className={`mt-xs ${field}`} value={form.last_visit} onChange={set('last_visit')} />
+            </div>
+          </div>
+          {error && (
+            <p className="text-error font-body-md text-body-md">{error}</p>
+          )}
+          <div className="flex justify-end gap-sm mt-sm">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-md py-sm rounded-lg border border-outline-variant font-label-md text-label-md text-on-surface-variant hover:bg-surface-container transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-md py-sm rounded-lg bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container hover:text-on-primary-container transition-colors shadow-sm disabled:opacity-60"
+            >
+              {saving ? 'Saving...' : 'Save Customer'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
 export default function CustomerVehicle() {
-  const [selectedId, setSelectedId] = useState(customers[0].id)
+  const [customers, setCustomers] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [selectedId, setSelectedId] = useState(null)
+  const [modalOpen, setModalOpen] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await fetchCustomers()
+      setCustomers(data)
+      setSelectedId((prev) => prev || data[0]?.id || null)
+    } catch (err) {
+      setError(err.message || 'Failed to load customers.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
 
   const selected =
-    customers.find((c) => c.id === selectedId) || customers[0]
+    customers.find((c) => c.id === selectedId) || customers[0] || null
+
+  const handleSave = async (input) => {
+    await addCustomer(input)
+    await load()
+  }
 
   return (
     <div className="bg-background text-on-background flex h-screen overflow-hidden">
@@ -229,7 +421,10 @@ export default function CustomerVehicle() {
                   </span>
                   Upload STNK
                 </button>
-                <button className="flex-1 md:flex-none flex items-center justify-center gap-xs px-md py-sm bg-primary text-on-primary rounded-lg font-label-md text-label-md hover:bg-primary-container hover:text-on-primary-container transition-colors shadow-sm">
+                <button
+                  onClick={() => setModalOpen(true)}
+                  className="flex-1 md:flex-none flex items-center justify-center gap-xs px-md py-sm bg-primary text-on-primary rounded-lg font-label-md text-label-md hover:bg-primary-container hover:text-on-primary-container transition-colors shadow-sm"
+                >
                   <span className="material-symbols-outlined text-[18px]">
                     person_add
                   </span>
@@ -237,6 +432,12 @@ export default function CustomerVehicle() {
                 </button>
               </div>
             </div>
+
+            {error && (
+              <div className="bg-error-container text-on-error-container border border-error rounded-lg p-md font-body-md text-body-md">
+                {error}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg">
               <div className="lg:col-span-8 bg-surface-container-lowest border border-[#C8DFDB] rounded-xl overflow-hidden flex flex-col">
@@ -254,59 +455,86 @@ export default function CustomerVehicle() {
                   </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-surface-container-low border-b border-[#C8DFDB] text-on-surface-variant font-label-md text-label-md">
-                        <th className="p-md font-medium">Customer Name</th>
-                        <th className="p-md font-medium">Contact</th>
-                        <th className="p-md font-medium">Primary Vehicle</th>
-                        <th className="p-md font-medium">Status</th>
-                        <th className="p-md font-medium text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="font-body-md text-body-md text-on-background">
-                      {customers.map((c) => (
-                        <tr
-                          key={c.id}
-                          onClick={() => setSelectedId(c.id)}
-                          className={`border-b border-[#C8DFDB] table-row-hover transition-colors cursor-pointer ${
-                            c.id === selectedId ? 'bg-secondary-container/10' : ''
-                          }`}
-                        >
-                          <td className="p-md">
-                            <div className="font-medium text-primary">{c.name}</div>
-                            <div className="text-[12px] text-on-surface-variant mt-0.5">
-                              ID: {c.id}
-                            </div>
-                          </td>
-                          <td className="p-md text-on-surface-variant">{c.contact}</td>
-                          <td className="p-md">
-                            <div>{c.plate}</div>
-                            <div className="text-[12px] text-on-surface-variant mt-0.5">
-                              {c.vehicle}
-                            </div>
-                          </td>
-                          <td className="p-md">
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${c.statusClass}`}
-                            >
-                              {c.status}
-                            </span>
-                          </td>
-                          <td className="p-md text-right">
-                            <button className="text-on-surface-variant hover:text-primary transition-colors">
-                              <span className="material-symbols-outlined text-[20px]">
-                                chevron_right
-                              </span>
-                            </button>
-                          </td>
+                  {loading ? (
+                    <p className="p-md font-body-md text-body-md text-on-surface-variant">
+                      Loading customers...
+                    </p>
+                  ) : (
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-surface-container-low border-b border-[#C8DFDB] text-on-surface-variant font-label-md text-label-md">
+                          <th className="p-md font-medium">Customer Name</th>
+                          <th className="p-md font-medium">Contact</th>
+                          <th className="p-md font-medium">Primary Vehicle</th>
+                          <th className="p-md font-medium">Status</th>
+                          <th className="p-md font-medium text-right">Actions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="font-body-md text-body-md text-on-background">
+                        {customers.map((c) => {
+                          const primary = c.vehicles?.[0]
+                          return (
+                            <tr
+                              key={c.id}
+                              onClick={() => setSelectedId(c.id)}
+                              className={`border-b border-[#C8DFDB] table-row-hover transition-colors cursor-pointer ${
+                                c.id === selectedId ? 'bg-secondary-container/10' : ''
+                              }`}
+                            >
+                              <td className="p-md">
+                                <div className="font-medium text-primary">
+                                  {c.name}
+                                </div>
+                                <div className="text-[12px] text-on-surface-variant mt-0.5">
+                                  ID: {c.customer_code}
+                                </div>
+                              </td>
+                              <td className="p-md text-on-surface-variant">
+                                {c.contact}
+                              </td>
+                              <td className="p-md">
+                                <div>{primary ? primary.plate : '-'}</div>
+                                <div className="text-[12px] text-on-surface-variant mt-0.5">
+                                  {primary ? primary.model : 'No vehicle'}
+                                </div>
+                              </td>
+                              <td className="p-md">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${statusClass(
+                                    c.status,
+                                  )}`}
+                                >
+                                  {c.status}
+                                </span>
+                              </td>
+                              <td className="p-md text-right">
+                                <button className="text-on-surface-variant hover:text-primary transition-colors">
+                                  <span className="material-symbols-outlined text-[20px]">
+                                    chevron_right
+                                  </span>
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                        {customers.length === 0 && (
+                          <tr>
+                            <td
+                              colSpan={5}
+                              className="p-md text-on-surface-variant text-center"
+                            >
+                              No customers yet. Click "Add Customer" to create one.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
                 <div className="p-md border-t border-[#C8DFDB] bg-surface-container-lowest flex justify-between items-center text-on-surface-variant font-label-md text-label-md">
-                  <span>Showing 1-10 of 245</span>
+                  <span>
+                    Showing 1-{customers.length} of {customers.length}
+                  </span>
                   <div className="flex gap-xs">
                     <button className="p-1 rounded hover:bg-surface-container disabled:opacity-50">
                       <span className="material-symbols-outlined text-[18px]">
@@ -322,11 +550,17 @@ export default function CustomerVehicle() {
                 </div>
               </div>
 
-              <DetailsPanel customer={selected} />
+              {selected && <DetailsPanel customer={selected} />}
             </div>
           </div>
         </main>
       </div>
+
+      <AddCustomerModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSave={handleSave}
+      />
     </div>
   )
 }
