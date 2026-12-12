@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koreksi LJK</title>
+<style>
+  :root { color-scheme: light; --tinta:#17243d; --kertas:#eef1f6; --biru:#2447a8; --hijau:#d8f0df; --merah:#fbdcda; --kuning:#fff0bd; }
+  body { margin:0; padding:16px; background:var(--kertas); color:var(--tinta); font:15px/1.5 system-ui,sans-serif; }
+  main { max-width:720px; margin:auto; }
+  h1 { font-size:22px; margin:0 0 12px; }
+  h2 { font-size:17px; margin:0 0 8px; }
+  section { background:#fff; border:1px solid #cbd2df; border-radius:6px; padding:14px; margin-bottom:12px; }
+  input,select,button { font:inherit; padding:8px; border:1px solid #9aa6bd; border-radius:4px; max-width:100%; box-sizing:border-box; }
+  button { background:var(--biru); color:#fff; border:0; cursor:pointer; }
+  button:disabled { opacity:.5; }
+  .baris { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+  .grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-template-rows:repeat(10,auto); grid-auto-flow:column; gap:6px; margin:10px 0; }
+  .grid label { font-size:12px; flex-wrap:wrap; display:flex; align-items:center; gap:3px; padding:3px; min-width:0; border-radius:4px; background:#f4f6fa; }
+  .grid input { width:28px; padding:3px 0; text-align:center; text-transform:uppercase; }
+  .grid label.benar { background:var(--hijau); }
+  .grid label.salah { background:var(--merah); }
+  .grid label.kosong { background:var(--kuning); }
+  .unggah { display:flex; flex-direction:column; align-items:flex-start; gap:8px; max-width:100%; }
+  .kotak { width:5cm; height:3cm; max-width:100%; box-sizing:border-box; display:flex; align-items:center; justify-content:center; text-align:center; border:2px dashed var(--biru); border-radius:6px; color:var(--biru); font-weight:600; cursor:pointer; }
+  .kotak:focus-within { outline:3px solid var(--biru); }
+  .kotak input { position:absolute; opacity:0; width:1px; height:1px; }
+  #status { position:sticky; top:0; background:var(--tinta); color:#fff; padding:8px 12px; border-radius:4px; margin-bottom:8px; }
+  #status:empty { display:none; }
+  #skor { font-size:20px; font-weight:700; }
+  [hidden] { display:none !important; }
+  #rekap table { border-collapse:collapse; width:100%; margin:6px 0 14px; }
+  #rekap th, #rekap td { border:1px solid #9aa6bd; padding:4px 6px; text-align:left; }
+  #rekap th { background:#f4f6fa; }
+  #rekap td.no { width:44px; text-align:center; }
+  #rekap td.nil { width:170px; white-space:nowrap; }
+  #rekap td input { width:100%; box-sizing:border-box; }
+  #rekap td.nil input { width:76px; }
+  #rekap td.nil .asli { color:#8a8f98; margin-left:8px; }
+  #rekap h3 { font-size:15px; margin:14px 0 0; }
+  #rekap .judul { color:#51607c; font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Koreksi lembar jawaban</h1>
+  <div id="status" role="status"></div>
+
+  <section>
+    <h2>1. Kunci jawaban</h2>
+    <p>Upload kunci jawaban, isi mapel, lalu klik Simpan perbaikan.</p>
+    <div class="baris">
+      <div class="unggah">
+      <label class="kotak">Foto Lembar Kunci Jawaban<input type="file" accept="image/*" capture="environment" id="kameraKunci"></label>
+      <input type="file" accept="image/*,.pdf,.docx" id="fotoKunci">
+      </div>
+    </div>
+    <details id="detailKunci">
+      <summary>Lihat atau perbaiki kunci</summary>
+      <div class="baris">
+        <input id="kMapel" placeholder="Mapel">
+        <input id="kKelas" placeholder="Kelas (boleh kosong)">
+      </div>
+      <div class="grid" id="gridKunci"></div>
+      <button id="btnKunci">Simpan</button>
+    </details>
+  </section>
+
+  <section>
+    <h2>2. Lembar siswa</h2>
+    <div class="baris">
+      <strong id="mapelAktif" style="width:100%">Mapel:</strong>
+      <div class="unggah">
+      <label class="kotak">Foto Lembar Jawaban Siswa<input type="file" accept="image/*" capture="environment" id="kameraSiswa"></label>
+      <input type="file" accept="image/*,.pdf,.docx" id="fotoSiswa">
+      </div>
+      <label>Pengali nilai <input type="number" id="pengali" value="2" min="0" step="any" style="width:80px"></label>
+    </div>
+    <select id="pilihKunci" hidden></select>
+    <div id="hasil" hidden>
+      <div class="baris">
+        <input id="sNama" placeholder="Nama">
+      </div>
+      <div id="skor"></div>
+      <div>Hijau benar, merah salah (kunci di dalam kurung), kuning kosong, bingkai oranye berarti ragu. Cocokkan dengan kertas, perbaiki bila salah baca.</div>
+      <div class="grid" id="gridSiswa"></div>
+      <button id="btnSimpan">Simpan nilai</button>
+    </div>
+  </section>
+
+  <section id="rekap" hidden>
+  <h2>3. Nilai siswa</h2>
+  <div>Nama dan nilai bisa diubah. Nilai asli tampil abu-abu di layar saja; file Word dan PDF hanya berisi nilai akhir. Tabel mengalir kiri lalu kanan; halaman baru hanya bila jenjang atau mapel berbeda.</div>
+  <div id="tabelNilai"></div>
+  <div class="baris">
+    <button id="btnRekap">Simpan perubahan</button>
+    <button id="btnWord">Unduh Word</button>
+    <button id="btnPdf">Unduh PDF</button>
+    <button id="btnKosong" type="button">Kosongkan tampilan</button>
+  </div>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+// ===== Pengganti Code.gs: data disimpan di browser ini (localStorage) =====
+// Daftar siswa untuk membetulkan ejaan nama, mis. ['101', 'Budi Santoso'],
+const SISWA = [
+];
+
+const google = { script: { get run() {
+  let sukses = () => {}, gagal = () => {};
+  const rantai = new Proxy({}, { get: (_, fn) => {
+    if (fn === 'withSuccessHandler') return f => { sukses = f; return rantai; };
+    if (fn === 'withFailureHandler') return f => { gagal = f; return rantai; };
+    return (...args) => new Promise(r => setTimeout(r))
+      .then(() => SERVER[fn](...structuredClone(args))).then(sukses, gagal);
+  } });
+  return rantai;
+} } };
+
+const SERVER = (() => {
+  const ambil = nama => JSON.parse(localStorage.getItem('ljk_' + nama) || '[]');
+  const taruh = (nama, data) => localStorage.setItem('ljk_' + nama, JSON.stringify(data));
+  const norm = v => String(v).trim().toLowerCase();
+
+  /** Timpa baris yang cocok, tambah kalau tidak ada. */
+  function simpan(nama, baris, kunci) {
+    const data = ambil(nama);
+    let i = data.findIndex(r => kunci.every(k => norm(r[k]) === norm(baris[k])));
+    if (i < 0) i = data.length;
+    data[i] = baris;
+    taruh(nama, data);
+    return i;
+  }
+
+  const daftarKunci = () => ambil('Kunci');
+
+  function simpanKunci(mapel, kelas, kunci) {
+    if (!mapel) throw new Error('Mapel wajib diisi.');
+    if (!kunci.some(k => k)) throw new Error('Kunci masih kosong.');
+    if (kunci.some(k => k.length > 1)) throw new Error('Kunci tidak boleh ganda.');
+    simpan('Kunci', { mapel: mapel.trim(), kelas: kelas.trim(), kunci }, ['mapel', 'kelas']);
+    return daftarKunci();
+  }
+
+  function simpanHasil(s) {
+    const k = daftarKunci().find(x => x.mapel === s.mapel && x.kelas === s.kelas);
+    if (!k) throw new Error('Kunci tidak ditemukan.');
+    if (!s.nama) throw new Error('Nama siswa wajib diisi.');
+    let benar = 0;
+    k.kunci.forEach((kunci, i) => { if (kunci && s.jawaban[i] === kunci) benar++; });
+    const nilai = Math.round(benar * (Number(s.pengali) || 0) * 100) / 100;
+    const i = simpan('Hasil', { mapel: s.mapel, kelas: s.kelas, nama: s.nama, asli: nilai, revisi: null }, ['mapel', 'kelas', 'nama']);
+    return { nilai, baris: i + 1 };
+  }
+
+  const daftarHasil = () => ambil('Hasil').map((d, i) => ({ ...d, baris: i + 1 })).filter(d => d.nama.trim());
+
+  function ubahNilai(items) {
+    const data = ambil('Hasil');
+    items.forEach(it => {
+      const rev = Number(it.revisi);
+      if (isNaN(rev) || rev < 0) throw new Error('Nilai tidak valid untuk ' + it.nama);
+      const d = data[it.baris - 1];
+      if (!d || norm(d.mapel) !== norm(it.mapel) || norm(d.kelas) !== norm(it.kelas)) return;
+      d.nama = String(it.nama || '').trim();
+      d.revisi = rev === d.asli ? null : rev;
+    });
+    taruh('Hasil', data);
+    return daftarHasil();
+  }
+
+  /** Membaca nomor & nama dengan Tesseract (pengganti OCR Google Drive). */
+  async function bacaIdentitas(base64) {
+    const teks = (await Tesseract.recognize('data:image/jpeg;base64,' + base64, 'ind')).data.text;
+    const baris = teks.split('\n')
+      .map(b => b.replace(/nom[eo]r|nama|kelas/ig, '').replace(/[:._\-|]+/g, ' ').trim()).filter(String);
+    const nomor = (baris.map(b => b.replace(/\s/g, '')).find(b => /^\d{3,}$/.test(b)) || '');
+    const nama = baris.find(b => /^[a-z' ]{3,}$/i.test(b)) || '';
+    return cocokkan_(nomor, nama);
+  }
+
+  function cocokkan_(nomor, nama) {
+    let cocok = SISWA.find(r => r[0] === nomor);
+    if (!cocok && nama) {
+      const skor = SISWA.map(r => ({ r, s: mirip_(nama, r[1]) })).sort((a, b) => b.s - a.s)[0];
+      if (skor && skor.s >= 0.5) cocok = skor.r;
+    }
+    return cocok ? { nomor: cocok[0], nama: cocok[1] } : { nomor, nama };
+  }
+
+  /** Kemiripan dua nama dari pasangan huruf yang sama (0 sampai 1). */
+  function mirip_(a, b) {
+    const pasang = t => t.toLowerCase().replace(/[^a-z]/g, '').match(/(?=(..))/g) ? 
+      [...t.toLowerCase().replace(/[^a-z]/g, '').matchAll(/(?=(..))/g)].map(m => m[1]) : [];
+    const x = pasang(a), y = pasang(b), sisa = y.slice();
+    let sama = 0;
+    x.forEach(p => { const i = sisa.indexOf(p); if (i >= 0) { sama++; sisa.splice(i, 1); } });
+    return x.length + y.length ? 2 * sama / (x.length + y.length) : 0;
+  }
+
+  return { daftarKunci, simpanKunci, simpanHasil, daftarHasil, ubahNilai, bacaIdentitas };
+})();
+</script>
+<script>
+// Deteksi coretan: cari 4 tabel, luruskan, bandingkan jumlah tinta tiap kotak
+function bacaOMR(cv, src) {
+  const abu = new cv.Mat(), bw = new cv.Mat(), tebal = new cv.Mat();
+  const kontur = new cv.MatVector(), h = new cv.Mat();
+  cv.cvtColor(src, abu, cv.COLOR_RGBA2GRAY);
+  cv.adaptiveThreshold(abu, bw, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 12);
+  const k = cv.Mat.ones(3, 3, cv.CV_8U);
+  // sambung garis tegak tabel yang putus karena lipatan kertas
+  const tegak = new cv.Mat(), pendek = cv.Mat.ones(Math.round(src.rows / 45), 1, cv.CV_8U), panjang = cv.Mat.ones(Math.round(src.rows / 30), 1, cv.CV_8U);
+  cv.dilate(bw, tebal, k);
+  cv.morphologyEx(tebal, tegak, cv.MORPH_OPEN, pendek);
+  cv.morphologyEx(tegak, tegak, cv.MORPH_CLOSE, panjang);
+  cv.bitwise_or(tebal, tegak, tebal);
+  [tegak, pendek, panjang].forEach(m => m.delete());
+  cv.findContours(tebal, kontur, h, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+  const luas = src.cols * src.rows, calon = [];
+  for (let i = 0; i < kontur.size(); i++) {
+    const c = kontur.get(i), a = cv.contourArea(c);
+    if (a > luas * 0.018 && a < luas * 0.12) {
+      const p = [];
+      for (let j = 0; j < c.data32S.length; j += 2) p.push([c.data32S[j], c.data32S[j + 1]]);
+      const ujung = f => p.reduce((m, q) => f(q) < f(m) ? q : m);
+      const s = [ujung(q => q[0] + q[1]), ujung(q => q[1] - q[0]), ujung(q => -q[0] - q[1]), ujung(q => q[0] - q[1])];
+      const lebar = Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]);
+      const tinggi = Math.hypot(s[3][0] - s[0][0], s[3][1] - s[0][1]);
+      const r = tinggi / lebar, isi = a / (lebar * tinggi);
+      if (r > 1.7 && r < 2.7 && isi > 0.85 && isi < 1.15) calon.push({ s, a, x: s[0][0] });
+    }
+    c.delete();
+  }
+  // buang kontur ganda (garis luar & dalam dari tabel yang sama)
+  const tabel = [];
+  calon.sort((a, b) => b.a - a.a).forEach(t => { if (!tabel.some(u => Math.abs(u.x - t.x) < src.cols * 0.08)) tabel.push(t); });
+  [abu, tebal, kontur, h, k].forEach(m => m.delete());
+  if (tabel.length !== 4 && tabel.length !== 5) { bw.delete(); throw new Error('Tabel pilihan ganda tidak terdeteksi. Foto tegak lurus, terang, dan semua tabel utuh.'); }
+  tabel.sort((a, b) => a.x - b.x);
+
+  const W = 360, H = 750, kw = W / 6, kh = H / 10, tinta = [];
+  tabel.forEach(t => {
+    const dari = cv.matFromArray(4, 1, cv.CV_32FC2, t.s.flat());
+    const ke = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, W, 0, W, H, 0, H]);
+    const M = cv.getPerspectiveTransform(dari, ke), lurus = new cv.Mat();
+    cv.warpPerspective(bw, lurus, M, new cv.Size(W, H));
+    for (let b = 0; b < 10; b++) {
+      tinta.push([1, 2, 3, 4, 5].map(o => {
+        const r = lurus.roi(new cv.Rect(o * kw + 9, b * kh + 11, kw - 18, kh - 22));
+        const n = cv.countNonZero(r) / (r.cols * r.rows);
+        r.delete();
+        return n;
+      }));
+    }
+    [dari, ke, M, lurus].forEach(m => m.delete());
+  });
+  bw.delete();
+  // patokan huruf kosong: kuartil bawah tiap kolom huruf
+  const dasar = [0, 1, 2, 3, 4].map(o => tinta.map(b => b[o]).sort((a, b) => a - b)[10]);
+  const skor = tinta.map(b => b.map((v, o) => v - dasar[o]));
+  const posisi = { kiri: tabel[0].s[0][0], kanan: tabel[tabel.length - 1].s[2][0], atas: Math.min(...tabel.map(t => t.s[0][1])), tinggi: tabel[0].s[3][1] - tabel[0].s[0][1] };
+  return { posisi, skor, jawaban: skor.map(b => b.map((v, o) => v > AMBANG ? 'ABCDE'[o] : '').join('')) };
+}
+const AMBANG = 0.06;
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// Kunci dari teks PDF: huruf A-E dipasangkan dengan nomor terdekat di kirinya
+function kunciDariItem(items) {
+  const t = items.map(i => ({ s: i.str.trim(), x: i.transform[4], y: i.transform[5] }));
+  const kunci = Array(50).fill('');
+  let dobel = false;
+  t.filter(h => /^[A-E]$/.test(h.s)).forEach(h => {
+    const n = t.filter(a => /^\d{1,2}\.?$/.test(a.s) && a.x < h.x && Math.abs(a.y - h.y) < 5).sort((a, b) => b.x - a.x)[0];
+    const no = n && parseInt(n.s, 10);
+    if (no >= 1 && no <= 50) { dobel = dobel || !!kunci[no - 1]; kunci[no - 1] = h.s; }
+  });
+  // satu nomor punya banyak huruf = lembar jawaban kosong/coretan, bukan daftar kunci
+  return dobel ? Array(50).fill('') : kunci;
+}
+
+// Mapel dan kelas dari nama file, mis. KUNCI_JAWABAN_SAS_MTK_X_2026
+function dariNamaFile(nama) {
+  const p = nama.replace(/\.\w+$/, '').split(/[_\s-]+/);
+  const i = p.findIndex(x => /^(VII|VIII|IX|X|XI|XII|[7-9]|1[0-2])$/i.test(x));
+  const romawi = { VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+  return i < 1 ? { mapel: '', kelas: '' } : { mapel: p[i - 1], kelas: String(romawi[p[i].toUpperCase()] || p[i]) };
+}
+
+async function siapCV() {
+  for (let i = 0; i < 600; i++) {
+    // dibungkus objek: cv punya then(), kalau dikembalikan langsung browser macet tanpa henti
+    if (window.cv && window.cv.Mat) return { cv: window.cv };
+    if (window.cv instanceof Promise) window.cv = await window.cv;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  throw new Error('Pembaca gambar gagal dimuat. Cek internet lalu muat ulang.');
+}
+
+async function bacaGambar(img) {
+  const { cv } = await siapCV();
+  const s = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = img.width * s; c.height = img.height * s;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const src = cv.imread(c);
+  try {
+    const hasil = bacaOMR(cv, src);
+    // potong kotak Nomor/Nama: di atas tabel, sisi kanan
+    const { kiri, kanan, atas, tinggi } = hasil.posisi;
+    const x = Math.max(0, kiri + 0.57 * (kanan - kiri)), y = Math.max(0, atas - 0.77 * tinggi);
+    const w = Math.min(c.width, kanan) - x, h = atas - 0.3 * tinggi - y;
+    if (w > 50 && h > 50) {
+      const p = document.createElement('canvas');
+      p.width = w; p.height = h;
+      p.getContext('2d').drawImage(c, x, y, w, h, 0, 0, w, h);
+      hasil.identitas = p.toDataURL('image/jpeg', 0.9).split(',')[1];
+    }
+    return hasil;
+  } finally { src.delete(); }
+}
+
+const adaKunci = k => k.some(x => x);
+const fotoBitmap = src => createImageBitmap(src, { imageOrientation: 'from-image' });
+
+// Kunci dari teks Word: "1 A", "1. A", atau sel tabel nomor lalu huruf
+function kunciDariTeks(teks) {
+  const t = teks.split(/\s+/).filter(Boolean), kunci = Array(50).fill('');
+  for (let i = 0; i < t.length - 1; i++) {
+    const n = /^(\d{1,2})[.):]?$/.exec(t[i]);
+    if (n && n[1] >= 1 && n[1] <= 50 && /^[A-E]$/.test(t[i + 1]) && !/^[A-E]$/.test(t[i + 2] || '')) kunci[n[1] - 1] = t[i + 1];
+  }
+  return kunci;
+}
+
+async function bacaPDF(file, untukKunci) {
+  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+  const teks = Array(50).fill('');
+  for (let n = 1; n <= doc.numPages; n++) {
+    const isiHal = await (await doc.getPage(n)).getTextContent();
+    kunciDariItem(isiHal.items).forEach((k, i) => { if (k) teks[i] = k; });
+  }
+  if (untukKunci && adaKunci(teks)) return { jawaban: teks };
+  // hasil scan: halaman 1 dijadikan gambar lalu dideteksi coretannya
+  const hal = await doc.getPage(1), asli = hal.getViewport({ scale: 1 });
+  const viewport = hal.getViewport({ scale: 2000 / Math.max(asli.width, asli.height) });
+  const c = document.createElement('canvas');
+  c.width = viewport.width; c.height = viewport.height;
+  await hal.render({ canvasContext: c.getContext('2d'), viewport }).promise;
+  try { return await bacaGambar(c); }
+  catch (e) { if (adaKunci(teks)) return { jawaban: teks }; throw e; }
+}
+
+async function bacaWord(file) {
+  const html = (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value;
+  const dok = new DOMParser().parseFromString(html.replace(/<\/(p|td|li|tr)>/g, ' </$1>'), 'text/html');
+  // foto lembar yang ditempel di Word
+  let galat;
+  for (const g of dok.querySelectorAll('img')) {
+    try { return await bacaGambar(await fotoBitmap(await (await fetch(g.src)).blob())); }
+    catch (e) { galat = e; }
+  }
+  const kunci = kunciDariTeks(dok.body.textContent);
+  // daftar bernomor otomatis Word
+  if (!adaKunci(kunci)) dok.querySelectorAll('ol').forEach(o => [...o.children].forEach((li, i) => {
+    const h = li.textContent.trim().toUpperCase();
+    if (i < 50 && /^[A-E]$/.test(h)) kunci[i] = h;
+  }));
+  if (!adaKunci(kunci)) throw galat || new Error('Jawaban tidak ditemukan di file Word.');
+  return { jawaban: kunci };
+}
+
+async function bacaApaSaja(file, untukKunci) {
+  if (/\.pdf$/i.test(file.name)) return bacaPDF(file, untukKunci);
+  if (/\.docx$/i.test(file.name)) return bacaWord(file);
+  if (/\.doc$/i.test(file.name)) throw new Error('Format .doc lama belum didukung. Simpan sebagai .docx.');
+  return bacaGambar(await fotoBitmap(file));
+}
+const $ = id => document.getElementById(id);
+let daftar = [];
+
+function buatGrid(el) {
+  for (let i = 1; i <= 50; i++) {
+    el.insertAdjacentHTML('beforeend', `<label><b>${i}</b><input maxlength="5" aria-label="Nomor ${i}"><small></small></label>`);
+  }
+}
+const isi = el => [...el.querySelectorAll('input')].map(x => x.value.toUpperCase().replace(/[^A-E]/g, ''));
+const tulis = (el, arr) => el.querySelectorAll('input').forEach((x, i) => x.value = arr[i] || '');
+const status = t => $('status').textContent = t;
+
+function server(fn, args, sukses) {
+  document.querySelectorAll('button,input[type=file],select').forEach(b => b.disabled = true);
+  const lepas = () => document.querySelectorAll('button,input[type=file],select').forEach(b => b.disabled = false);
+  google.script.run
+    .withSuccessHandler(r => { lepas(); status(''); sukses(r); })
+    .withFailureHandler(e => { lepas(); status(e.message); })
+    [fn](...args);
+}
+
+async function baca(input, sukses) {
+  const file = input.files[0];
+  if (!file) return;
+  status('Membaca file…');
+  await new Promise(r => setTimeout(r, 50));
+  try {
+    const hasil = await bacaApaSaja(file, /Kunci/.test(input.id));
+    status('');
+    sukses(Object.assign(hasil, dariNamaFile(file.name)));
+  } catch (e) { status(e.message || 'File tidak bisa dibaca.'); }
+}
+// pilihan lama dikosongkan saat diklik, jadi nama file tetap terlihat setelah upload
+document.querySelectorAll('input[type=file]').forEach(x => x.onclick = () => x.value = '');
+
+function simpanKunci() {
+  const mapel = $('kMapel').value.trim(), kelas = $('kKelas').value.trim(), kunci = isi($('gridKunci'));
+  server('simpanKunci', [mapel, kelas, kunci], list => {
+    muatKunci(list);
+    const sama = (a, b) => a.trim().toLowerCase() === b.toLowerCase();
+    $('pilihKunci').value = list.findIndex(k => sama(k.mapel, mapel) && sama(k.kelas, kelas));
+    tampilMapel();
+    periksa();
+    status(`Kunci ${mapel} kelas ${kelas} tersimpan, ${kunci.filter(Boolean).length} soal.`);
+  });
+}
+
+function muatKunci(list) {
+  daftar = list;
+  $('pilihKunci').replaceChildren(...list.map((k, i) => new Option(list.filter(x => x.mapel === k.mapel).length > 1 ? `${k.mapel} (${k.kelas})` : k.mapel, i)));
+  if (!list.length) $('pilihKunci').add(new Option('Belum ada kunci', ''));
+  $('pilihKunci').value = '';
+  tampilMapel();
+}
+
+function tampilMapel() {
+  const k = daftar[$('pilihKunci').value];
+  $('mapelAktif').textContent = `Mapel: ${k ? k.mapel : ''}`;
+}
+
+function periksa() {
+  const k = daftar[$('pilihKunci').value];
+  if (!k) return;
+  const jawab = isi($('gridSiswa'));
+  let benar = 0, total = 0;
+  $('gridSiswa').querySelectorAll('label').forEach((l, i) => {
+    const kunci = k.kunci[i];
+    l.className = !kunci ? '' : jawab[i] === kunci ? 'benar' : jawab[i] ? 'salah' : 'kosong';
+    l.querySelector('small').textContent = kunci && jawab[i] !== kunci ? `(${kunci})` : '';
+    if (kunci) { total++; if (jawab[i] === kunci) benar++; }
+  });
+  const x = Number($('pengali').value) || 0;
+  $('skor').textContent = `Benar ${benar} dari ${total}. Nilai ${benar} × ${x} = ${Math.round(benar * x * 100) / 100}`;
+}
+
+buatGrid($('gridKunci'));
+buatGrid($('gridSiswa'));
+server('daftarKunci', [], muatKunci);
+
+$('kameraKunci').onchange = $('fotoKunci').onchange = e => baca(e.target, d => {
+  tulis($('gridKunci'), d.jawaban);
+  $('kMapel').value = d.mapel;
+  $('kKelas').value = d.kelas;
+  const akhir = d.jawaban.reduce((n, j, i) => j ? i + 1 : n, 0);
+  const ragu = !akhir || d.jawaban.slice(0, akhir).some(j => j.length !== 1);
+  $('pilihKunci').value = '';
+  tampilMapel();
+  $('hasil').hidden = true;
+  $('detailKunci').open = true;
+  status('Periksa kunci, isi mapel, lalu klik Simpan perbaikan.');
+});
+$('btnKunci').onclick = simpanKunci;
+let urutan = 0;
+$('kameraSiswa').onchange = $('fotoSiswa').onchange = e => {
+  if (!daftar[$('pilihKunci').value]) { status('Isi mapel di Kunci Jawaban lalu klik Simpan perbaikan dulu.'); e.target.value = ''; return; }
+  $('hasil').hidden = true;
+  baca(e.target, d => {
+    $('sNama').value = '';
+    tulis($('gridSiswa'), d.jawaban);
+    // garis tebal pada nomor yang bacaannya ragu
+    $('gridSiswa').querySelectorAll('input').forEach((x, i) =>
+      x.style.border = d.skor && d.skor[i] && d.skor[i].some(v => v > 0.035 && v < 0.085) ? '3px solid #c26a00' : '');
+    $('hasil').hidden = false;
+    periksa();
+    if (!d.identitas) return;
+    const no = ++urutan;
+    status('Membaca nama siswa…');
+    google.script.run
+      .withSuccessHandler(r => {
+        if (no !== urutan) return;
+        if (!$('sNama').value) $('sNama').value = r.nama;
+        status('Periksa nama dan jawaban, lalu simpan.');
+      })
+      .withFailureHandler(err => { if (no === urutan) status('Nama tidak terbaca: ' + err.message); })
+      .bacaIdentitas(d.identitas);
+  });
+};
+$('gridSiswa').oninput = $('pengali').oninput = periksa;
+$('pilihKunci').onchange = () => { tampilMapel(); periksa(); };
+
+$('btnSimpan').onclick = () => {
+  const k = daftar[$('pilihKunci').value];
+  server('simpanHasil', [{ mapel: k.mapel, kelas: k.kelas,
+    nama: $('sNama').value.trim(), jawaban: isi($('gridSiswa')), pengali: Number($('pengali').value) || 0 }],
+    r => { sesi.add(r.baris); $('hasil').hidden = true; muatRekap(`Tersimpan, nilai ${r.nilai}. Lanjut ke lembar berikutnya.`); });
+};
+</script>
+<script>
+// ===== Rekap nilai =====
+let hasilData = [];
+const sesi = new Set();   // nomor baris sheet yang disimpan pada sesi ini
+
+const ROMAWI = { I:1, II:2, III:3, IV:4, V:5, VI:6, VII:7, VIII:8, IX:9, X:10, XI:11, XII:12 };
+function jenjangDari(kelas) {
+  const m = /^\s*(\d+|[IVX]+)/i.exec(kelas);
+  const n = m ? (parseInt(m[1], 10) || ROMAWI[m[1].toUpperCase()] || 0) : 0;
+  return n >= 10 ? 'MA' : n >= 7 ? 'SMP' : n >= 1 ? 'SD' : '';
+}
+const fmt = n => String(Math.round(n * 100) / 100).replace('.', ',');
+const nilaiAkhir = d => d.nilai === '' || isNaN(Number(d.nilai)) ? d.asli : Number(d.nilai);
+const berubah = d => nilaiAkhir(d) !== d.asli;
+const urutanJenjang = j => ({ SD: 1, SMP: 2, MA: 3 }[j] || 9);
+const urut = (a, b) => String(a).localeCompare(String(b), 'id', { numeric: true });
+
+function kelompokan() {
+  const m = new Map();
+  hasilData.forEach(d => {
+    const k = d.mapel + '\u0000' + d.kelas;
+    if (!m.has(k)) m.set(k, { mapel: d.mapel, kelas: d.kelas, baris: [] });
+    m.get(k).baris.push(d);
+  });
+  const grup = [...m.values()];
+  grup.forEach(g => { g.jenjang = jenjangDari(g.kelas); g.baris.sort((a, b) => a.baris - b.baris); });
+  return grup.sort((a, b) => urutanJenjang(a.jenjang) - urutanJenjang(b.jenjang) || urut(a.mapel, b.mapel) || urut(a.kelas, b.kelas));
+}
+
+function sel(tag, teks, kelas) {
+  const e = document.createElement(tag);
+  if (teks != null) e.textContent = teks;
+  if (kelas) e.className = kelas;
+  return e;
+}
+
+function gambarRekap() {
+  const el = $('tabelNilai');
+  el.replaceChildren();
+  kelompokan().forEach(g => {
+    el.append(sel('h3', [g.jenjang, g.mapel, g.kelas ? 'Kelas ' + g.kelas : ''].filter(Boolean).join(' · ')));
+    const tb = sel('table');
+    const kep = tb.insertRow();
+    ['No', 'Nama', 'Nilai'].forEach(t => kep.append(sel('th', t)));
+    g.baris.forEach((d, i) => {
+      const tr = tb.insertRow();
+      tr.append(sel('td', (i + 1) + '.', 'no'));
+      const nama = sel('input'); nama.value = d.nama; nama.setAttribute('aria-label', 'Nama');
+      nama.oninput = () => { d.nama = nama.value; };
+      tr.insertCell().append(nama);
+      const td = sel('td', null, 'nil'), nil = sel('input');
+      nil.type = 'number'; nil.step = 'any'; nil.min = 0; nil.value = d.nilai; nil.setAttribute('aria-label', 'Nilai');
+      const coret = sel('span', null, 'asli');
+      const tampil = () => { coret.textContent = berubah(d) ? fmt(d.asli) : ''; };
+      nil.oninput = () => { d.nilai = nil.value; tampil(); };
+      tampil();
+      td.append(nil, coret);
+      tr.append(td);
+    });
+    el.append(tb);
+  });
+}
+
+function muatRekap(pesan) {
+  server('daftarHasil', [], list => {
+    hasilData = list.filter(d => sesi.has(d.baris)).map(d => ({ baris: d.baris, mapel: d.mapel, kelas: d.kelas, nama: d.nama,
+      asli: d.asli, nilai: d.revisi == null ? d.asli : d.revisi }));
+    gambarRekap();
+    $('rekap').hidden = false;
+    if (pesan) status(pesan);
+    $('rekap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+$('btnKosong').onclick = () => { sesi.clear(); hasilData = []; gambarRekap(); $('rekap').hidden = true; };
+$('btnRekap').onclick = () => {
+  const bad = hasilData.find(d => d.nilai !== '' && isNaN(Number(d.nilai)));
+  if (bad) { status('Ada nilai yang bukan angka: ' + bad.nama); return; }
+  server('ubahNilai', [hasilData.map(d => ({ baris: d.baris, mapel: d.mapel, kelas: d.kelas,
+    nama: d.nama, revisi: nilaiAkhir(d) }))], () => muatRekap('Perubahan tersimpan.'));
+};
+
+// ===== Susunan halaman: satu halaman per jenjang + mapel, tabel kelas berdampingan =====
+function perMapel(grup) {
+  const out = [];
+  grup.forEach(g => {
+    const h = out[out.length - 1];
+    if (h && h.jenjang === g.jenjang && h.mapel === g.mapel) h.kelas.push(g);
+    else out.push({ jenjang: g.jenjang, mapel: g.mapel, kelas: [g] });
+  });
+  return out;
+}
+
+// ===== Word =====
+async function buatWord(grup) {
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, AlignmentType, BorderStyle, VerticalAlign, SectionType } = docx;
+  const F = 'Times New Roman', kol = [650, 2250, 1100];
+  const garis = { style: BorderStyle.SINGLE, size: 4, color: '000000' };
+  const tepi = { top: garis, bottom: garis, left: garis, right: garis };
+  const run = (t, o = {}) => new TextRun({ text: t, font: F, size: o.size || 24, bold: o.bold });
+  const para = (isi, o = {}) => new Paragraph({ alignment: o.rata, keepNext: o.keep, spacing: { after: 0, line: o.line }, children: isi });
+  const sell = (i, t, rata, keep) => new TableCell({
+    width: { size: kol[i], type: WidthType.DXA }, borders: tepi, verticalAlign: VerticalAlign.BOTTOM,
+    margins: { left: 100, right: 100 },
+    children: [para([run(t)], { rata, line: 360, keep })]
+  });
+  const C = AlignmentType.CENTER, L = AlignmentType.LEFT;
+  const tabel = k => new Table({
+    width: { size: kol.reduce((a, b) => a + b), type: WidthType.DXA }, columnWidths: kol,
+    rows: [
+      new TableRow({ tableHeader: true, cantSplit: true, children: [sell(0, 'No', L, true), sell(1, 'Nama', C, true), sell(2, 'Nilai', C, true)] }),
+      ...k.baris.map((d, i) => new TableRow({ cantSplit: true, children: [
+        sell(0, (i + 1) + '.', L, i === 0), sell(1, d.nama, L, i === 0), sell(2, fmt(nilaiAkhir(d)), C, i === 0)] }))
+    ]
+  });
+  const page = { size: { width: 11906, height: 16838 }, margin: { top: 1440, right: 1440, bottom: 1440, left: 1440, header: 708, footer: 708 } };
+  const blokKelas = k => [para([run('Kelas : ' + k.kelas)], { keep: true }), new Paragraph({ keepNext: true, spacing: { after: 0 }, children: [] }), tabel(k), para([])];
+  const sections = [];
+  perMapel(grup).forEach(h => {
+    // judul satu kali per jenjang + mapel (halaman baru), isinya dua kolom yang mengalir
+    sections.push({ properties: { page }, children: [
+      para([run(h.jenjang || ' ', { size: 52, bold: true })], { rata: C }), para([run(' ', { size: 52, bold: true })], { rata: C })] });
+    const isi = [para([run('Mapel: ' + h.mapel)])];
+    h.kelas.forEach(k => isi.push(...blokKelas(k)));
+    sections.push({ properties: { type: SectionType.CONTINUOUS, page, column: { count: 2, space: 708 } }, children: isi });
+  });
+  return Packer.toBlob(new Document({ styles: { default: { document: { run: { font: F, size: 24 } } } }, sections }));
+}
+
+// ===== PDF =====
+function buatPDF(grup) {
+  const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' });
+  const X = 72, bawah = 770, kol = [26, 120, 60], lebarK = 206, jarak = 35, tb = 21;
+  const xKol = c => X + c * (lebarK + jarak);
+  perMapel(grup).forEach((h, n) => {
+    if (n) pdf.addPage();
+    pdf.setFont('times', 'bold'); pdf.setFontSize(26);
+    pdf.text(h.jenjang || '', 297.5, 100, { align: 'center' });
+    pdf.setFont('times', 'normal'); pdf.setFontSize(12);
+    let c = 0, atas = 138, y = atas;
+    // kolom kiri penuh -> kolom kanan -> halaman baru (jenjang dan mapel yang sama)
+    const pindah = () => { if (c === 0) c = 1; else { pdf.addPage(); c = 0; atas = 72; pdf.setFont('times', 'normal'); pdf.setFontSize(12); } y = atas; };
+    const baris = (t, rata) => {
+      let a = xKol(c);
+      t.forEach((s, i) => {
+        pdf.rect(a, y, kol[i], tb);
+        const teks = pdf.splitTextToSize(String(s), kol[i] - 8)[0] || '';
+        if (rata[i] === 'c') pdf.text(teks, a + kol[i] / 2, y + 14, { align: 'center' }); else pdf.text(teks, a + 4, y + 14);
+        a += kol[i];
+      });
+      y += tb;
+    };
+    const kepalaTabel = () => baris(['No', 'Nama', 'Nilai'], ['l', 'c', 'c']);
+    pdf.text('Mapel: ' + h.mapel, xKol(0), y + 12); y += 16;
+    h.kelas.forEach(k => {
+      if (y + 30 + 2 * tb > bawah) pindah();          // label + judul tabel + 1 baris harus muat
+      pdf.text('Kelas : ' + k.kelas, xKol(c), y + 12); y += 30;
+      kepalaTabel();
+      k.baris.forEach((d, j) => {
+        if (y + tb > bawah) { pindah(); kepalaTabel(); }
+        baris([(j + 1) + '.', d.nama, fmt(nilaiAkhir(d))], ['l', 'l', 'c']);
+      });
+      y += 20;
+    });
+  });
+  return pdf.output('blob');
+}
+
+function unduh(blob, nama) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nama;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+// Nama file: "Nilai SMP", atau "Nilai SMP dan MA" bila ada lebih dari satu jenjang
+function namaFile(grup) {
+  const j = [...new Set(grup.map(g => g.jenjang).filter(Boolean))];
+  const daftar = j.length > 1 ? j.slice(0, -1).join(', ') + ' dan ' + j[j.length - 1] : j[0] || '';
+  return 'Nilai' + (daftar ? ' ' + daftar : '');
+}
+function ekspor(fn, ekstensi) {
+  const grup = kelompokan();
+  if (!grup.length) { status('Belum ada nilai untuk diunduh.'); return; }
+  Promise.resolve().then(() => fn(grup)).then(b => { unduh(b, namaFile(grup) + ekstensi); status(''); })
+    .catch(e => status('Gagal membuat file: ' + (e.message || e)));
+}
+$('btnWord').onclick = () => ekspor(buatWord, '.docx');
+$('btnPdf').onclick = () => ekspor(buatPDF, '.pdf');
+</script>
+</body>
+</html>
