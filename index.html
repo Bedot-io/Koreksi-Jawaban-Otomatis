@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Koreksi LJK</title>
@@ -40,16 +39,18 @@
   #rekap td.nil .asli { color:#8a8f98; margin-left:8px; }
   #rekap h3 { font-size:15px; margin:14px 0 0; }
   #rekap .judul { color:#51607c; font-size:13px; }
+  .cadangan button { background:#51607c; }
+  .cadangan small { display:block; color:#51607c; margin-bottom:8px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Koreksi lembar jawaban</h1>
+  <h1>Koreksi Lembar Jawaban</h1>
   <div id="status" role="status"></div>
 
   <section>
     <h2>1. Kunci jawaban</h2>
-    <p>Upload kunci jawaban, isi mapel, lalu klik Simpan perbaikan.</p>
+    <p>Upload kunci jawaban, isi mapel, lalu klik Simpan.</p>
     <div class="baris">
       <div class="unggah">
       <label class="kotak">Foto Lembar Kunci Jawaban<input type="file" accept="image/*" capture="environment" id="kameraKunci"></label>
@@ -61,6 +62,11 @@
       <div class="baris">
         <input id="kMapel" placeholder="Mapel">
         <input id="kKelas" placeholder="Kelas (boleh kosong)">
+        <select id="kOpsi" aria-label="Jumlah pilihan jawaban">
+          <option value="">Pilihan jawaban: otomatis</option>
+          <option value="4">A–D (4 pilihan)</option>
+          <option value="5">A–E (5 pilihan)</option>
+        </select>
       </div>
       <div class="grid" id="gridKunci"></div>
       <button id="btnKunci">Simpan</button>
@@ -82,6 +88,7 @@
       <div class="baris">
         <input id="sNama" placeholder="Nama">
       </div>
+      <div id="peringatan" style="color:#a33;font-weight:600"></div>
       <div id="skor"></div>
       <div>Hijau benar, merah salah (kunci di dalam kurung), kuning kosong, bingkai oranye berarti ragu. Cocokkan dengan kertas, perbaiki bila salah baca.</div>
       <div class="grid" id="gridSiswa"></div>
@@ -100,174 +107,254 @@
     <button id="btnKosong" type="button">Kosongkan tampilan</button>
   </div>
 </section>
+
+  <section class="cadangan">
+    <h2>Cadangan data</h2>
+    <small>Kunci dan nilai tersimpan di browser perangkat ini saja. Unduh cadangan secara berkala, atau untuk memindahkan data ke perangkat lain.</small>
+    <div class="baris">
+      <button id="btnCadang" type="button">Unduh cadangan (.json)</button>
+      <input type="file" accept=".json,application/json" id="filePulih" aria-label="Pulihkan cadangan">
+    </div>
+  </section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
-// ===== Pengganti Code.gs: data disimpan di browser ini (localStorage) =====
-// Daftar siswa untuk membetulkan ejaan nama, mis. ['101', 'Budi Santoso'],
-const SISWA = [
-];
-
-const google = { script: { get run() {
-  let sukses = () => {}, gagal = () => {};
-  const rantai = new Proxy({}, { get: (_, fn) => {
-    if (fn === 'withSuccessHandler') return f => { sukses = f; return rantai; };
-    if (fn === 'withFailureHandler') return f => { gagal = f; return rantai; };
-    return (...args) => new Promise(r => setTimeout(r))
-      .then(() => SERVER[fn](...structuredClone(args))).then(sukses, gagal);
-  } });
-  return rantai;
-} } };
-
-const SERVER = (() => {
-  const ambil = nama => JSON.parse(localStorage.getItem('ljk_' + nama) || '[]');
-  const taruh = (nama, data) => localStorage.setItem('ljk_' + nama, JSON.stringify(data));
-  const norm = v => String(v).trim().toLowerCase();
-
-  /** Timpa baris yang cocok, tambah kalau tidak ada. */
-  function simpan(nama, baris, kunci) {
-    const data = ambil(nama);
-    let i = data.findIndex(r => kunci.every(k => norm(r[k]) === norm(baris[k])));
-    if (i < 0) i = data.length;
-    data[i] = baris;
-    taruh(nama, data);
-    return i;
+// ===== Pengganti backend Google Apps Script: data disimpan di localStorage browser =====
+const DB = {
+  baca(k, awal) { try { const v = JSON.parse(localStorage.getItem('ljk_' + k)); return v == null ? awal : v; } catch (e) { return awal; } },
+  tulis(k, v) {
+    try { localStorage.setItem('ljk_' + k, JSON.stringify(v)); }
+    catch (e) { throw new Error('Penyimpanan browser penuh atau diblokir. Matikan mode privat lalu coba lagi.'); }
   }
+};
+const normTeks = v => String(v).trim().toLowerCase();
+const API = {
+  daftarKunci() { return DB.baca('kunci', []); },
 
-  const daftarKunci = () => ambil('Kunci');
-
-  function simpanKunci(mapel, kelas, kunci) {
+  simpanKunci(mapel, kelas, kunci, opsi) {
+    opsi = Number(opsi);
     if (!mapel) throw new Error('Mapel wajib diisi.');
+    if (opsi !== 4 && opsi !== 5) throw new Error('Pilihan jawaban harus A-D atau A-E.');
     if (!kunci.some(k => k)) throw new Error('Kunci masih kosong.');
     if (kunci.some(k => k.length > 1)) throw new Error('Kunci tidak boleh ganda.');
-    simpan('Kunci', { mapel: mapel.trim(), kelas: kelas.trim(), kunci }, ['mapel', 'kelas']);
-    return daftarKunci();
-  }
+    const boleh = 'ABCDE'.slice(0, opsi);
+    const salah = kunci.findIndex(k => k && boleh.indexOf(k) < 0);
+    if (salah >= 0) throw new Error('Nomor ' + (salah + 1) + ' berisi ' + kunci[salah] + ', di luar pilihan A-' + boleh[opsi - 1] + '.');
+    const list = DB.baca('kunci', []);
+    const baru = { mapel: mapel.trim(), kelas: kelas.trim(), kunci, opsi };
+    const i = list.findIndex(k => normTeks(k.mapel) === normTeks(baru.mapel) && normTeks(k.kelas) === normTeks(baru.kelas));
+    if (i < 0) list.push(baru); else list[i] = baru;
+    DB.tulis('kunci', list);
+    return list;
+  },
 
-  function simpanHasil(s) {
-    const k = daftarKunci().find(x => x.mapel === s.mapel && x.kelas === s.kelas);
+  // Nilai dihitung hanya untuk nomor yang punya kunci.
+  simpanHasil(s) {
+    const k = DB.baca('kunci', []).find(x => x.mapel === s.mapel && x.kelas === s.kelas);
     if (!k) throw new Error('Kunci tidak ditemukan.');
     if (!s.nama) throw new Error('Nama siswa wajib diisi.');
-    let benar = 0;
-    k.kunci.forEach((kunci, i) => { if (kunci && s.jawaban[i] === kunci) benar++; });
+    let benar = 0, salah = 0, kosong = 0;
+    const nomorSalah = [];
+    k.kunci.forEach((kunci, i) => {
+      if (!kunci) return;
+      const j = s.jawaban[i];
+      if (j === kunci) { benar++; return; }
+      j ? salah++ : kosong++;
+      nomorSalah.push(i + 1);
+    });
     const nilai = Math.round(benar * (Number(s.pengali) || 0) * 100) / 100;
-    const i = simpan('Hasil', { mapel: s.mapel, kelas: s.kelas, nama: s.nama, asli: nilai, revisi: null }, ['mapel', 'kelas', 'nama']);
-    return { nilai, baris: i + 1 };
-  }
+    const hasil = DB.baca('hasil', []);
+    // siswa dikenali dari mapel + kelas + nama; koreksi ulang menimpa barisnya dan menghapus revisi lama
+    const i = hasil.findIndex(r => normTeks(r.mapel) === normTeks(s.mapel) && normTeks(r.kelas) === normTeks(s.kelas) && normTeks(r.nama) === normTeks(s.nama));
+    let id;
+    if (i >= 0) id = hasil[i].id;
+    else { id = DB.baca('seq', 0) + 1; DB.tulis('seq', id); }
+    const baris = {
+      id, waktu: new Date().toISOString(), mapel: s.mapel, kelas: s.kelas, nama: s.nama,
+      benar, salah, kosong, asli: nilai,
+      jawaban: s.jawaban.map((j, n) => (n + 1) + ':' + (j || '-')).join(' '),
+      nomorSalah: nomorSalah.join(', '), revisi: null
+    };
+    if (i >= 0) hasil[i] = baris; else hasil.push(baris);
+    DB.tulis('hasil', hasil);
+    return { nilai, baris: id };
+  },
 
-  const daftarHasil = () => ambil('Hasil').map((d, i) => ({ ...d, baris: i + 1 })).filter(d => d.nama.trim());
+  // revisi = null bila nilai tidak diubah manual
+  daftarHasil() {
+    return DB.baca('hasil', [])
+      .filter(r => String(r.mapel).trim() && String(r.nama).trim())
+      .map(r => ({ baris: r.id, mapel: r.mapel, kelas: r.kelas, nama: r.nama, asli: Number(r.asli), revisi: r.revisi == null ? null : Number(r.revisi) }));
+  },
 
-  function ubahNilai(items) {
-    const data = ambil('Hasil');
+  // Nilai asli tidak pernah diubah; hanya nama dan revisi.
+  ubahNilai(items) {
+    const hasil = DB.baca('hasil', []);
     items.forEach(it => {
       const rev = Number(it.revisi);
       if (isNaN(rev) || rev < 0) throw new Error('Nilai tidak valid untuk ' + it.nama);
-      const d = data[it.baris - 1];
-      if (!d || norm(d.mapel) !== norm(it.mapel) || norm(d.kelas) !== norm(it.kelas)) return;
-      d.nama = String(it.nama || '').trim();
-      d.revisi = rev === d.asli ? null : rev;
+      const r = hasil.find(x => x.id === it.baris);
+      if (!r || normTeks(r.mapel) !== normTeks(it.mapel) || normTeks(r.kelas) !== normTeks(it.kelas)) return;
+      r.nama = String(it.nama || '').trim() || r.nama;
+      r.revisi = rev === Number(r.asli) ? null : rev;
     });
-    taruh('Hasil', data);
-    return daftarHasil();
+    DB.tulis('hasil', hasil);
+    return API.daftarHasil();
   }
+};
 
-  /** Membaca nomor & nama dengan Tesseract (pengganti OCR Google Drive). */
-  async function bacaIdentitas(base64) {
-    const teks = (await Tesseract.recognize('data:image/jpeg;base64,' + base64, 'ind')).data.text;
-    const baris = teks.split('\n')
-      .map(b => b.replace(/nom[eo]r|nama|kelas/ig, '').replace(/[:._\-|]+/g, ' ').trim()).filter(String);
-    const nomor = (baris.map(b => b.replace(/\s/g, '')).find(b => /^\d{3,}$/.test(b)) || '');
-    const nama = baris.find(b => /^[a-z' ]{3,}$/i.test(b)) || '';
-    return cocokkan_(nomor, nama);
-  }
-
-  function cocokkan_(nomor, nama) {
-    let cocok = SISWA.find(r => r[0] === nomor);
-    if (!cocok && nama) {
-      const skor = SISWA.map(r => ({ r, s: mirip_(nama, r[1]) })).sort((a, b) => b.s - a.s)[0];
-      if (skor && skor.s >= 0.5) cocok = skor.r;
-    }
-    return cocok ? { nomor: cocok[0], nama: cocok[1] } : { nomor, nama };
-  }
-
-  /** Kemiripan dua nama dari pasangan huruf yang sama (0 sampai 1). */
-  function mirip_(a, b) {
-    const pasang = t => t.toLowerCase().replace(/[^a-z]/g, '').match(/(?=(..))/g) ? 
-      [...t.toLowerCase().replace(/[^a-z]/g, '').matchAll(/(?=(..))/g)].map(m => m[1]) : [];
-    const x = pasang(a), y = pasang(b), sisa = y.slice();
-    let sama = 0;
-    x.forEach(p => { const i = sisa.indexOf(p); if (i >= 0) { sama++; sisa.splice(i, 1); } });
-    return x.length + y.length ? 2 * sama / (x.length + y.length) : 0;
-  }
-
-  return { daftarKunci, simpanKunci, simpanHasil, daftarHasil, ubahNilai, bacaIdentitas };
-})();
+// OCR nama siswa di browser (Tesseract.js), dimuat hanya saat dibutuhkan
+let tesseractMuat = null;
+function muatTesseract() {
+  if (!tesseractMuat) tesseractMuat = new Promise((ok, gagal) => {
+    if (window.Tesseract) return ok(window.Tesseract);
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload = () => ok(window.Tesseract);
+    s.onerror = () => { tesseractMuat = null; gagal(new Error('Pembaca tulisan gagal dimuat. Cek internet.')); };
+    document.head.append(s);
+  });
+  return tesseractMuat;
+}
+async function bacaIdentitas(base64) {
+  const T = await muatTesseract();
+  const { data } = await T.recognize('data:image/jpeg;base64,' + base64, 'ind');
+  const baris = String(data.text || '').split('\n')
+    .map(b => b.replace(/nom[eo]r|nama|kelas/ig, '').replace(/[:._\-|]+/g, ' ').trim()).filter(String);
+  const nomor = baris.map(b => b.replace(/\s/g, '')).find(b => /^\d{3,}$/.test(b)) || '';
+  const nama = baris.find(b => /^[a-z' ]{3,}$/i.test(b)) || '';
+  return { nomor, nama };
+}
 </script>
 <script>
-// Deteksi coretan: cari 4 tabel, luruskan, bandingkan jumlah tinta tiap kotak
-function bacaOMR(cv, src) {
-  const abu = new cv.Mat(), bw = new cv.Mat(), tebal = new cv.Mat();
-  const kontur = new cv.MatVector(), h = new cv.Mat();
-  cv.cvtColor(src, abu, cv.COLOR_RGBA2GRAY);
-  cv.adaptiveThreshold(abu, bw, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 12);
-  const k = cv.Mat.ones(3, 3, cv.CV_8U);
-  // sambung garis tegak tabel yang putus karena lipatan kertas
-  const tegak = new cv.Mat(), pendek = cv.Mat.ones(Math.round(src.rows / 45), 1, cv.CV_8U), panjang = cv.Mat.ones(Math.round(src.rows / 30), 1, cv.CV_8U);
-  cv.dilate(bw, tebal, k);
-  cv.morphologyEx(tebal, tegak, cv.MORPH_OPEN, pendek);
-  cv.morphologyEx(tegak, tegak, cv.MORPH_CLOSE, panjang);
-  cv.bitwise_or(tebal, tegak, tebal);
-  [tegak, pendek, panjang].forEach(m => m.delete());
-  cv.findContours(tebal, kontur, h, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
-  const luas = src.cols * src.rows, calon = [];
-  for (let i = 0; i < kontur.size(); i++) {
-    const c = kontur.get(i), a = cv.contourArea(c);
-    if (a > luas * 0.018 && a < luas * 0.12) {
-      const p = [];
-      for (let j = 0; j < c.data32S.length; j += 2) p.push([c.data32S[j], c.data32S[j + 1]]);
-      const ujung = f => p.reduce((m, q) => f(q) < f(m) ? q : m);
-      const s = [ujung(q => q[0] + q[1]), ujung(q => q[1] - q[0]), ujung(q => -q[0] - q[1]), ujung(q => q[0] - q[1])];
-      const lebar = Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]);
-      const tinggi = Math.hypot(s[3][0] - s[0][0], s[3][1] - s[0][1]);
-      const r = tinggi / lebar, isi = a / (lebar * tinggi);
-      if (r > 1.7 && r < 2.7 && isi > 0.85 && isi < 1.15) calon.push({ s, a, x: s[0][0] });
-    }
-    c.delete();
-  }
-  // buang kontur ganda (garis luar & dalam dari tabel yang sama)
-  const tabel = [];
-  calon.sort((a, b) => b.a - a.a).forEach(t => { if (!tabel.some(u => Math.abs(u.x - t.x) < src.cols * 0.08)) tabel.push(t); });
-  [abu, tebal, kontur, h, k].forEach(m => m.delete());
-  if (tabel.length !== 4 && tabel.length !== 5) { bw.delete(); throw new Error('Tabel pilihan ganda tidak terdeteksi. Foto tegak lurus, terang, dan semua tabel utuh.'); }
-  tabel.sort((a, b) => a.x - b.x);
+// Deteksi coretan: cari 4 tabel (dari garis kisi), luruskan, bandingkan jumlah tinta tiap kotak.
+// Jumlah pilihan (A–D atau A–E) dikenali otomatis dari garis tegak tabel.
+function bacaOMR(cv, src, opsiPaksa) {
+  const mats = [], M = m => (mats.push(m), m);
+  try {
+    const abu = M(new cv.Mat()), bw = M(new cv.Mat()), gr = M(new cv.Mat());
+    cv.cvtColor(src, abu, cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(abu, abu, new cv.Size(3, 3), 0);
+    // bw: tinta/coretan (ketat). gr: garis tabel (lebih longgar, tahan bayangan)
+    cv.adaptiveThreshold(abu, bw, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 12);
+    cv.adaptiveThreshold(abu, gr, 255, cv.ADAPTIVE_THRESH_MEAN_C, cv.THRESH_BINARY_INV, 51, 8);
 
-  const W = 360, H = 750, kw = W / 6, kh = H / 10, tinta = [];
-  tabel.forEach(t => {
-    const dari = cv.matFromArray(4, 1, cv.CV_32FC2, t.s.flat());
-    const ke = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, W, 0, W, H, 0, H]);
-    const M = cv.getPerspectiveTransform(dari, ke), lurus = new cv.Mat();
-    cv.warpPerspective(bw, lurus, M, new cv.Size(W, H));
-    for (let b = 0; b < 10; b++) {
-      tinta.push([1, 2, 3, 4, 5].map(o => {
-        const r = lurus.roi(new cv.Rect(o * kw + 9, b * kh + 11, kw - 18, kh - 22));
-        const n = cv.countNonZero(r) / (r.cols * r.rows);
-        r.delete();
-        return n;
-      }));
+    // 1) cari tabel dari garis kisi (garis datar + tegak), bukan dari satu kontur tepi
+    const sisi = Math.max(src.cols, src.rows), pj = Math.max(15, Math.round(sisi / 60));
+    const hk = M(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(pj, 1)));
+    const vk = M(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(1, pj)));
+    const gh = M(new cv.Mat()), gv = M(new cv.Mat()), grid = M(new cv.Mat());
+    cv.morphologyEx(gr, gh, cv.MORPH_OPEN, hk);
+    cv.morphologyEx(gr, gv, cv.MORPH_OPEN, vk);
+    cv.bitwise_or(gh, gv, grid);
+    const k5 = M(cv.Mat.ones(3, 3, cv.CV_8U));
+    cv.dilate(grid, grid, k5);
+    const tutup = M(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(Math.round(sisi / 150), Math.round(sisi / 150))));
+    cv.morphologyEx(grid, grid, cv.MORPH_CLOSE, tutup);
+
+    const kontur = M(new cv.MatVector()), h = M(new cv.Mat());
+    // RETR_LIST: kontur di dalam kertas juga ikut ditemukan
+    cv.findContours(grid, kontur, h, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+    const luas = src.cols * src.rows, calon = [];
+    for (let i = 0; i < kontur.size(); i++) {
+      const c = kontur.get(i), r = cv.boundingRect(c), a = r.width * r.height, rasio = r.height / r.width;
+      // batas atas: tabel tidak mungkin lebih dari 15% foto (membuang tepi kertas)
+      if (a > luas * 0.008 && a < luas * 0.15 && rasio > 1.0 && rasio < 3.3) {
+        const p = [];
+        for (let j = 0; j < c.data32S.length; j += 2) p.push([c.data32S[j], c.data32S[j + 1]]);
+        const ujung = f => p.reduce((m, q) => f(q) < f(m) ? q : m);
+        const s = [ujung(q => q[0] + q[1]), ujung(q => q[1] - q[0]), ujung(q => -q[0] - q[1]), ujung(q => q[0] - q[1])];
+        calon.push({ s, a, x: r.x, bawah: r.y + r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width, h: r.height });
+      }
+      c.delete();
     }
-    [dari, ke, M, lurus].forEach(m => m.delete());
-  });
-  bw.delete();
-  // patokan huruf kosong: kuartil bawah tiap kolom huruf
-  const dasar = [0, 1, 2, 3, 4].map(o => tinta.map(b => b[o]).sort((a, b) => a - b)[10]);
-  const skor = tinta.map(b => b.map((v, o) => v - dasar[o]));
-  const posisi = { kiri: tabel[0].s[0][0], kanan: tabel[tabel.length - 1].s[2][0], atas: Math.min(...tabel.map(t => t.s[0][1])), tinggi: tabel[0].s[3][1] - tabel[0].s[0][1] };
-  return { posisi, skor, jawaban: skor.map(b => b.map((v, o) => v > AMBANG ? 'ABCDE'[o] : '').join('')) };
+    calon.sort((a, b) => b.a - a.a);
+    // buang kontur ganda (sisi dalam dan luar garis yang sama)
+    const unik = [];
+    calon.forEach(t => {
+      if (!unik.some(u => Math.abs(u.cx - t.cx) < 0.3 * u.w && Math.abs(u.cy - t.cy) < 0.3 * u.h)) unik.push(t);
+    });
+    // ambil kelompok tabel berukuran mirip yang sejajar (tinggi atas-bawah serupa)
+    let tabel = [];
+    for (const t of unik) {
+      const grupT = unik.filter(u => u.a > t.a * 0.6 && u.a < t.a * 1.6 && Math.abs(u.cy - t.cy) < 0.25 * t.h);
+      if (grupT.length > tabel.length) tabel = grupT;
+    }
+    tabel = tabel.slice(0, 5);
+    if (tabel.length !== 4 && tabel.length !== 5)
+      throw new Error('Tabel pilihan ganda tidak terdeteksi (ditemukan ' + tabel.length + ' tabel, seharusnya 4). Foto tegak lurus, terang, tanpa bayangan, dan semua tabel utuh sampai baris ke-10.');
+    if (tabel.some(t => t.bawah >= src.rows - 1))
+      throw new Error('Foto terpotong di bagian bawah. Mundurkan kamera sampai baris ke-10 setiap tabel ikut terfoto.');
+    tabel.sort((a, b) => a.x - b.x);
+
+    const luruskan = (t, W, H) => {
+      const dari = M(cv.matFromArray(4, 1, cv.CV_32FC2, t.s.flat()));
+      const ke = M(cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, W, 0, W, H, 0, H]));
+      const T = M(cv.getPerspectiveTransform(dari, ke)), out = M(new cv.Mat());
+      cv.warpPerspective(bw, out, T, new cv.Size(W, H));
+      cv.threshold(out, out, 127, 255, cv.THRESH_BINARY);
+      return out;
+    };
+
+    // 2) jumlah pilihan (4 = A–D, 5 = A–E) dari posisi garis tegak tabel
+    const W0 = 600, H0 = 620;
+    const suara = tabel.map(t => {
+      const l = luruskan(t, W0, H0), prof = M(new cv.Mat());
+      cv.reduce(l, prof, 0, cv.REDUCE_SUM, cv.CV_32F);
+      const p = prof.data32F;
+      const skorN = n => {
+        let tot = 0;
+        for (let j = 1; j <= n; j++) {
+          const c = Math.round(j * W0 / (n + 1)); let m = 0;
+          for (let x = c - 8; x <= c + 8; x++) m = Math.max(m, p[x]);
+          tot += m;
+        }
+        return tot / n;
+      };
+      return skorN(5) > skorN(4) ? 5 : 4;
+    });
+    const OPSI_AUTO = suara.filter(v => v === 5).length > suara.length / 2 ? 5 : 4;
+    // pilihan dari kunci (4 atau 5) dipakai bila ada; kalau tidak, ikut deteksi otomatis
+    const OPSI = opsiPaksa === 4 || opsiPaksa === 5 ? opsiPaksa : OPSI_AUTO;
+
+    // 3) luruskan, buang garis tabel, hitung tinta tiap kotak
+    const CW = 60, CH = 62, W = CW * (OPSI + 1), H = CH * 10, tinta = [];
+    const k3 = M(cv.Mat.ones(3, 3, cv.CV_8U));
+    const hk2 = M(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(Math.round(CW * 1.3), 1)));
+    const vk2 = M(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(1, Math.round(CH * 1.3))));
+    tabel.forEach(t => {
+      const lurus = luruskan(t, W, H), g1 = M(new cv.Mat()), g2 = M(new cv.Mat());
+      cv.morphologyEx(lurus, g1, cv.MORPH_OPEN, hk2);
+      cv.morphologyEx(lurus, g2, cv.MORPH_OPEN, vk2);
+      cv.bitwise_or(g1, g2, g1);
+      cv.dilate(g1, g1, k3);
+      cv.subtract(lurus, g1, lurus);
+      for (let b = 0; b < 10; b++) {
+        const baris = [];
+        for (let o = 1; o <= OPSI; o++) {
+          const r = lurus.roi(new cv.Rect(o * CW + 9, b * CH + 10, CW - 18, CH - 20));
+          baris.push(cv.countNonZero(r) / (r.cols * r.rows));
+          r.delete();
+        }
+        tinta.push(baris);
+      }
+    });
+
+    // patokan huruf kosong: kuartil bawah tiap kolom huruf
+    const dasar = Array.from({ length: OPSI }, (_, o) =>
+      tinta.map(b => b[o]).sort((a, b) => a - b)[Math.floor(tinta.length * 0.25)]);
+    const skor = tinta.map(b => b.map((v, o) => v - dasar[o]));
+    const posisi = { kiri: tabel[0].s[0][0], kanan: tabel[tabel.length - 1].s[2][0], atas: Math.min(...tabel.map(t => t.s[0][1])), tinggi: tabel[0].s[3][1] - tabel[0].s[0][1] };
+    const jawaban = skor.map(b => {
+      const mx = Math.max(...b);
+      return b.map((v, o) => v > AMBANG && v >= mx * 0.6 ? 'ABCDE'[o] : '').join('');
+    });
+    return { posisi, skor, jawaban, opsi: OPSI, opsiAuto: OPSI_AUTO };
+  } finally { mats.forEach(m => { try { m.delete(); } catch (e) {} }); }
 }
 const AMBANG = 0.06;
 
@@ -305,15 +392,15 @@ async function siapCV() {
   throw new Error('Pembaca gambar gagal dimuat. Cek internet lalu muat ulang.');
 }
 
-async function bacaGambar(img) {
+async function bacaGambar(img, opsi) {
   const { cv } = await siapCV();
-  const s = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const s = Math.min(2, 2000 / Math.max(img.width, img.height)); // foto kecil diperbesar agar garis tabel terbaca
   const c = document.createElement('canvas');
   c.width = img.width * s; c.height = img.height * s;
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   const src = cv.imread(c);
   try {
-    const hasil = bacaOMR(cv, src);
+    const hasil = bacaOMR(cv, src, opsi);
     // potong kotak Nomor/Nama: di atas tabel, sisi kanan
     const { kiri, kanan, atas, tinggi } = hasil.posisi;
     const x = Math.max(0, kiri + 0.57 * (kanan - kiri)), y = Math.max(0, atas - 0.77 * tinggi);
@@ -341,7 +428,7 @@ function kunciDariTeks(teks) {
   return kunci;
 }
 
-async function bacaPDF(file, untukKunci) {
+async function bacaPDF(file, untukKunci, opsi) {
   const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
   const teks = Array(50).fill('');
   for (let n = 1; n <= doc.numPages; n++) {
@@ -355,17 +442,17 @@ async function bacaPDF(file, untukKunci) {
   const c = document.createElement('canvas');
   c.width = viewport.width; c.height = viewport.height;
   await hal.render({ canvasContext: c.getContext('2d'), viewport }).promise;
-  try { return await bacaGambar(c); }
+  try { return await bacaGambar(c, opsi); }
   catch (e) { if (adaKunci(teks)) return { jawaban: teks }; throw e; }
 }
 
-async function bacaWord(file) {
+async function bacaWord(file, opsi) {
   const html = (await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value;
   const dok = new DOMParser().parseFromString(html.replace(/<\/(p|td|li|tr)>/g, ' </$1>'), 'text/html');
   // foto lembar yang ditempel di Word
   let galat;
   for (const g of dok.querySelectorAll('img')) {
-    try { return await bacaGambar(await fotoBitmap(await (await fetch(g.src)).blob())); }
+    try { return await bacaGambar(await fotoBitmap(await (await fetch(g.src)).blob()), opsi); }
     catch (e) { galat = e; }
   }
   const kunci = kunciDariTeks(dok.body.textContent);
@@ -378,11 +465,11 @@ async function bacaWord(file) {
   return { jawaban: kunci };
 }
 
-async function bacaApaSaja(file, untukKunci) {
-  if (/\.pdf$/i.test(file.name)) return bacaPDF(file, untukKunci);
-  if (/\.docx$/i.test(file.name)) return bacaWord(file);
+async function bacaApaSaja(file, untukKunci, opsi) {
+  if (/\.pdf$/i.test(file.name)) return bacaPDF(file, untukKunci, opsi);
+  if (/\.docx$/i.test(file.name)) return bacaWord(file, opsi);
   if (/\.doc$/i.test(file.name)) throw new Error('Format .doc lama belum didukung. Simpan sebagai .docx.');
-  return bacaGambar(await fotoBitmap(file));
+  return bacaGambar(await fotoBitmap(file), opsi);
 }
 const $ = id => document.getElementById(id);
 let daftar = [];
@@ -392,26 +479,25 @@ function buatGrid(el) {
     el.insertAdjacentHTML('beforeend', `<label><b>${i}</b><input maxlength="5" aria-label="Nomor ${i}"><small></small></label>`);
   }
 }
-const isi = el => [...el.querySelectorAll('input')].map(x => x.value.toUpperCase().replace(/[^A-E]/g, ''));
+const isi = (el, n = 5) => [...el.querySelectorAll('input')].map(x => x.value.toUpperCase().replace(new RegExp('[^' + 'ABCDE'.slice(0, n) + ']', 'g'), ''));
 const tulis = (el, arr) => el.querySelectorAll('input').forEach((x, i) => x.value = arr[i] || '');
 const status = t => $('status').textContent = t;
 
+// Memanggil fungsi penyimpanan lokal (menggantikan google.script.run)
 function server(fn, args, sukses) {
-  document.querySelectorAll('button,input[type=file],select').forEach(b => b.disabled = true);
-  const lepas = () => document.querySelectorAll('button,input[type=file],select').forEach(b => b.disabled = false);
-  google.script.run
-    .withSuccessHandler(r => { lepas(); status(''); sukses(r); })
-    .withFailureHandler(e => { lepas(); status(e.message); })
-    [fn](...args);
+  let r;
+  try { r = API[fn](...args); } catch (e) { status(e.message); return; }
+  status('');
+  sukses(r);
 }
 
-async function baca(input, sukses) {
+async function baca(input, sukses, opsi) {
   const file = input.files[0];
   if (!file) return;
   status('Membaca file…');
   await new Promise(r => setTimeout(r, 50));
   try {
-    const hasil = await bacaApaSaja(file, /Kunci/.test(input.id));
+    const hasil = await bacaApaSaja(file, /Kunci/.test(input.id), opsi);
     status('');
     sukses(Object.assign(hasil, dariNamaFile(file.name)));
   } catch (e) { status(e.message || 'File tidak bisa dibaca.'); }
@@ -420,14 +506,19 @@ async function baca(input, sukses) {
 document.querySelectorAll('input[type=file]').forEach(x => x.onclick = () => x.value = '');
 
 function simpanKunci() {
-  const mapel = $('kMapel').value.trim(), kelas = $('kKelas').value.trim(), kunci = isi($('gridKunci'));
-  server('simpanKunci', [mapel, kelas, kunci], list => {
+  const mapel = $('kMapel').value.trim(), kelas = $('kKelas').value.trim(), kunci = isi($('gridKunci'), 5);
+  const adaE = kunci.some(j => j === 'E');
+  // belum dipilih: tebak dari kunci (ada jawaban E = A–E, selain itu A–D)
+  const opsi = Number($('kOpsi').value) || (adaE ? 5 : 4);
+  if (opsi === 4 && adaE) { status('Ada jawaban E, tetapi pilihan diatur A–D. Ubah pilihan jawaban atau perbaiki kunci.'); return; }
+  $('kOpsi').value = opsi;
+  server('simpanKunci', [mapel, kelas, kunci, opsi], list => {
     muatKunci(list);
     const sama = (a, b) => a.trim().toLowerCase() === b.toLowerCase();
     $('pilihKunci').value = list.findIndex(k => sama(k.mapel, mapel) && sama(k.kelas, kelas));
     tampilMapel();
     periksa();
-    status(`Kunci ${mapel} kelas ${kelas} tersimpan, ${kunci.filter(Boolean).length} soal.`);
+    status(`Kunci ${mapel} kelas ${kelas} tersimpan, ${kunci.filter(Boolean).length} soal, pilihan A–${'ABCDE'[opsi - 1]}.`);
   });
 }
 
@@ -441,13 +532,13 @@ function muatKunci(list) {
 
 function tampilMapel() {
   const k = daftar[$('pilihKunci').value];
-  $('mapelAktif').textContent = `Mapel: ${k ? k.mapel : ''}`;
+  $('mapelAktif').textContent = `Mapel: ${k ? k.mapel + ' · pilihan A–' + 'ABCDE'[(k.opsi || 5) - 1] : ''}`;
 }
 
 function periksa() {
   const k = daftar[$('pilihKunci').value];
   if (!k) return;
-  const jawab = isi($('gridSiswa'));
+  const jawab = isi($('gridSiswa'), k.opsi || 5);
   let benar = 0, total = 0;
   $('gridSiswa').querySelectorAll('label').forEach((l, i) => {
     const kunci = k.kunci[i];
@@ -465,21 +556,21 @@ server('daftarKunci', [], muatKunci);
 
 $('kameraKunci').onchange = $('fotoKunci').onchange = e => baca(e.target, d => {
   tulis($('gridKunci'), d.jawaban);
+  if (!$('kOpsi').value) $('kOpsi').value = d.opsi || (d.jawaban.some(j => j === 'E') ? 5 : '');
   $('kMapel').value = d.mapel;
   $('kKelas').value = d.kelas;
-  const akhir = d.jawaban.reduce((n, j, i) => j ? i + 1 : n, 0);
-  const ragu = !akhir || d.jawaban.slice(0, akhir).some(j => j.length !== 1);
   $('pilihKunci').value = '';
   tampilMapel();
   $('hasil').hidden = true;
   $('detailKunci').open = true;
-  status('Periksa kunci, isi mapel, lalu klik Simpan perbaikan.');
-});
+  status('Periksa kunci dan pilihan jawaban (A–D / A–E), isi mapel, lalu klik Simpan.');
+}, Number($('kOpsi').value) || undefined);
 $('btnKunci').onclick = simpanKunci;
 let urutan = 0;
 $('kameraSiswa').onchange = $('fotoSiswa').onchange = e => {
-  if (!daftar[$('pilihKunci').value]) { status('Isi mapel di Kunci Jawaban lalu klik Simpan perbaikan dulu.'); e.target.value = ''; return; }
+  if (!daftar[$('pilihKunci').value]) { status('Isi mapel di Kunci Jawaban lalu klik Simpan dulu.'); e.target.value = ''; return; }
   $('hasil').hidden = true;
+  const kk = daftar[$('pilihKunci').value];
   baca(e.target, d => {
     $('sNama').value = '';
     tulis($('gridSiswa'), d.jawaban);
@@ -487,19 +578,20 @@ $('kameraSiswa').onchange = $('fotoSiswa').onchange = e => {
     $('gridSiswa').querySelectorAll('input').forEach((x, i) =>
       x.style.border = d.skor && d.skor[i] && d.skor[i].some(v => v > 0.035 && v < 0.085) ? '3px solid #c26a00' : '');
     $('hasil').hidden = false;
+    $('peringatan').textContent = d.opsiAuto && d.opsiAuto !== kk.opsi
+      ? `Perhatian: lembar tampak ${d.opsiAuto} pilihan (A–${'ABCDE'[d.opsiAuto - 1]}), tetapi kunci diatur A–${'ABCDE'[kk.opsi - 1]}. Periksa pilihan jawaban di kunci.` : '';
     periksa();
     if (!d.identitas) return;
     const no = ++urutan;
     status('Membaca nama siswa…');
-    google.script.run
-      .withSuccessHandler(r => {
+    bacaIdentitas(d.identitas)
+      .then(r => {
         if (no !== urutan) return;
         if (!$('sNama').value) $('sNama').value = r.nama;
-        status('Periksa nama dan jawaban, lalu simpan.');
+        status(r.nama ? 'Periksa nama dan jawaban, lalu simpan.' : 'Nama tidak terbaca, isi manual lalu simpan.');
       })
-      .withFailureHandler(err => { if (no === urutan) status('Nama tidak terbaca: ' + err.message); })
-      .bacaIdentitas(d.identitas);
-  });
+      .catch(err => { if (no === urutan) status('Nama tidak terbaca: ' + err.message); });
+  }, kk.opsi);
 };
 $('gridSiswa').oninput = $('pengali').oninput = periksa;
 $('pilihKunci').onchange = () => { tampilMapel(); periksa(); };
@@ -507,14 +599,33 @@ $('pilihKunci').onchange = () => { tampilMapel(); periksa(); };
 $('btnSimpan').onclick = () => {
   const k = daftar[$('pilihKunci').value];
   server('simpanHasil', [{ mapel: k.mapel, kelas: k.kelas,
-    nama: $('sNama').value.trim(), jawaban: isi($('gridSiswa')), pengali: Number($('pengali').value) || 0 }],
+    nama: $('sNama').value.trim(), jawaban: isi($('gridSiswa'), k.opsi || 5), pengali: Number($('pengali').value) || 0 }],
     r => { sesi.add(r.baris); $('hasil').hidden = true; muatRekap(`Tersimpan, nilai ${r.nilai}. Lanjut ke lembar berikutnya.`); });
+};
+
+// ===== Cadangan data =====
+$('btnCadang').onclick = () => {
+  const data = { kunci: DB.baca('kunci', []), hasil: DB.baca('hasil', []), seq: DB.baca('seq', 0) };
+  unduh(new Blob([JSON.stringify(data)], { type: 'application/json' }), 'cadangan-koreksi-ljk.json');
+};
+$('filePulih').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!Array.isArray(d.kunci) || !Array.isArray(d.hasil)) throw new Error('Format cadangan tidak dikenal.');
+    if (!confirm('Data di perangkat ini akan diganti dengan isi cadangan. Lanjutkan?')) return;
+    DB.tulis('kunci', d.kunci); DB.tulis('hasil', d.hasil); DB.tulis('seq', Number(d.seq) || 0);
+    muatKunci(d.kunci);
+    sesi.clear(); hasilData = []; gambarRekap(); $('rekap').hidden = true;
+    status('Cadangan dipulihkan: ' + d.kunci.length + ' kunci, ' + d.hasil.length + ' nilai.');
+  } catch (err) { status('Gagal memulihkan: ' + err.message); }
 };
 </script>
 <script>
 // ===== Rekap nilai =====
 let hasilData = [];
-const sesi = new Set();   // nomor baris sheet yang disimpan pada sesi ini
+const sesi = new Set();   // id baris yang disimpan pada sesi ini
 
 const ROMAWI = { I:1, II:2, III:3, IV:4, V:5, VI:6, VII:7, VIII:8, IX:9, X:10, XI:11, XII:12 };
 function jenjangDari(kelas) {
